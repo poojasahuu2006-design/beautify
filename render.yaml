@@ -30,4 +30,4 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_API_URL
-        value: https://beautify-backend-yuto.onrender.com
+        value: https://beautify-hu5m.onrender.com
