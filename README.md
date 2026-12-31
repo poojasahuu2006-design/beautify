@@ -1,79 +1,32 @@
-# 💄 Beautify — Full-Stack E-Commerce & Luxury Boutique Web Application
+# Beautify
 
-[![Live Demo](https://img.shields.io/badge/Live_Demo-Netlify_Frontend-ff69b4?style=for-the-badge&logo=netlify)](https://beautify-brand.netlify.app/login)
-[![Live Backend](https://img.shields.io/badge/Live_API-Render_Cloud-brightgreen?style=for-the-badge&logo=render)](https://beautify-hu5m.onrender.com)
-[![GitHub Repo](https://img.shields.io/badge/GitHub-Repository-181717?style=for-the-badge&logo=github)](https://github.com/poojasahuu2006-design/beautify)
-[![Backend](https://img.shields.io/badge/Backend-Node.js_&_Express_5-339933?style=for-the-badge&logo=node.js)](https://nodejs.org)
-[![Database](https://img.shields.io/badge/Database-MongoDB_Atlas-47A248?style=for-the-badge&logo=mongodb)](https://www.mongodb.com/atlas)
+React storefront with an Express API and MongoDB sessions. Express serves the Vite build and API on one origin. Use the Render web service URL for the storefront.
 
-A full-stack, responsive luxury cosmetic boutique and e-commerce application built with **React 18**, **Vite**, **Node.js**, **Express.js**, and **MongoDB Atlas**. It features secure salted password hashing, decoupled REST APIs, dynamic product catalogs, and automated multi-service Render Blueprint deployment.
+## Before deployment
 
----
+1. Revoke the database password previously committed to Git. Review Atlas access logs and create a new credential limited to the application database. Update any local backend/.env that uses the old password. Never commit credentials.
+2. Run npm audit --prefix frontend before public release and review any new findings.
+3. Deploy render.yaml as a Render Blueprint from the repository root. Supply MONGO_URI with the database name included. Allow the service outbound IPs in Atlas. Render generates SESSION_SECRET. For manual configuration use a random secret of at least 32 characters and set NODE_ENV=production.
+4. For an existing service clear its backend root directory and use the build and start commands from render.yaml. Keep SESSION_SECRET stable across restarts. An independent Netlify build needs a same-origin /api proxy. Point visitors to the combined service instead.
+5. Verify HTTPS /health, /login, signup, login, refresh on /cart and logout. Confirm /api/session returns 401 after logout and /api/users returns 404. Retire any old API exposing user data after cutover.
 
-## 🌐 Live Deployment & Service Links
+## Local development
 
-| Resource | URL | Status |
-|---|---|---|
-| 🛍️ **Live Demo (Netlify Frontend)** | [https://beautify-brand.netlify.app/login](https://beautify-brand.netlify.app/login) | ![Online](https://img.shields.io/badge/Status-Online-brightgreen) |
-| 🚀 **Live Backend API** | [https://beautify-hu5m.onrender.com](https://beautify-hu5m.onrender.com) | ![Online](https://img.shields.io/badge/Status-Online-brightgreen) |
-| 🩺 **System Health Check** | [https://beautify-hu5m.onrender.com/health](https://beautify-hu5m.onrender.com/health) | ![Healthy](https://img.shields.io/badge/Health-200_OK-brightgreen) |
+Use Node 24 and a running development MongoDB. Set MONGO_URI and SESSION_SECRET in backend/.env. Use port 5000 and leave NODE_ENV unset for local HTTP.
 
----
+    npm ci --prefix backend
+    npm ci --prefix frontend
+    npm start --prefix backend
 
-## ✨ Key Features
+In another terminal run npm run dev --prefix frontend. Vite forwards /api to localhost port 5000.
 
-- **Decoupled Full-Stack Architecture:** Ultra-fast React 18 single-page application (SPA) powered by Vite, communicating with an isolated Express.js REST API server.
-- **Secure Authentication:** 10-round salted bcrypt password hashing (`bcryptjs`) and MongoDB user schema validation.
-- **Live Product Catalog:** Integrates live cosmetics catalog via external makeup product API.
-- **Multi-Service Blueprint:** Managed via `render.yaml` infrastructure-as-code orchestrating both frontend and backend in a unified deployment.
-- **Resilient CORS & Routing:** Pre-configured CORS policies and SPA redirect rules preventing 404s on page refresh.
+## Verification
 
----
+    npm run build --prefix frontend
+    npm test --prefix backend
 
-## 📡 REST API Reference
+Tests require mongod on PATH and create an isolated temporary database. They ignore backend/.env. Production cookies require HTTPS. Sessions last one day. Cart and wishlist remain in browser memory and clear on logout or reload.
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/health` | Service uptime & operational health check |
-| `GET` | `/api/status` | API connectivity verification status |
-| `POST` | `/api/signup` | Register new user account with hashed credentials |
-| `POST` | `/api/login` | Authenticate user credentials and return user profile |
-| `GET` | `/api/users` | Fetch registered user directories (sanitized) |
+## Author
 
----
-
-## 🛠️ Tech Stack
-
-- **Frontend:** React 18, Vite 5, React Router DOM v6, Lucide React, Custom CSS3
-- **Backend:** Node.js, Express.js 5, Mongoose 9
-- **Database:** MongoDB Atlas (M0 Cloud Cluster)
-- **Deployment:** Render Cloud (Blueprint Infrastructure), Netlify
-
----
-
-## 💻 Local Setup & Installation
-
-### 1. Clone Repository
-```bash
-git clone https://github.com/poojasahuu2006-design/beautify.git
-cd beautify
-```
-
-### 2. Setup Frontend
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-### 3. Setup Backend
-```bash
-cd backend
-npm install
-npm start
-```
-
----
-
-## 👤 Author
-- **Pooja Sahu** — [GitHub Profile](https://github.com/poojasahuu2006-design)
+[Pooja Sahu](https://github.com/poojasahuu2006-design)

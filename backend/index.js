@@ -1,143 +1,111 @@
+const path = require('node:path');
 const express = require('express');
-const cors = require('cors');
-const dotenv = require('dotenv');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const session = require('express-session');
+const { MongoStore } = require('connect-mongo');
+const { rateLimit } = require('express-rate-limit');
 const User = require('./models/User');
 
-// Load environment variables
-dotenv.config();
+async function createApp({ MONGO_URI, SESSION_SECRET, NODE_ENV }) {
+    if (!MONGO_URI || !SESSION_SECRET || SESSION_SECRET.length < 32) {
+        throw new Error('Set MONGO_URI and a SESSION_SECRET of at least 32 characters.');
+    }
+    await mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 10000 });
+    await User.init();
+    const app = express();
+    const production = NODE_ENV === 'production';
+    if (production) app.set('trust proxy', 1);
+    app.disable('x-powered-by');
+    app.use((req, res, next) => {
+        res.set('X-Content-Type-Options', 'nosniff');
+        res.set('X-Frame-Options', 'DENY');
+        next();
+    });
+    app.get(['/health', '/api/status'], (req, res) => {
+        const ready = mongoose.connection.readyState === 1;
+        res.status(ready ? 200 : 503).json({ success: ready, status: ready ? 'ok' : 'unavailable' });
+    });
+    app.use('/api', (req, res, next) => {
+        res.set('Cache-Control', 'no-store');
+        if (req.method === 'POST' && !req.is('application/json')) return res.sendStatus(415);
+        next();
+    }, express.json({ limit: '8kb' }), session({
+        store: MongoStore.create({ client: mongoose.connection.getClient(), dbName: mongoose.connection.name }),
+        name: 'beautify.sid',
+        secret: SESSION_SECRET,
+        resave: false,
+        saveUninitialized: false,
+        cookie: { httpOnly: true, secure: production, sameSite: 'lax', maxAge: 86400000 }
+    }));
 
-const app = express();
-const PORT = process.env.PORT || 5000;
-
-// Connect to MongoDB Atlas
-let mongoUri = process.env.MONGO_URI || "mongodb+srv://poojasahuu2006_db_user:rpZBqIXLiIfqJSG3@cluster0.kpjsxdz.mongodb.net/beautifyDB?retryWrites=true&w=majority";
-mongoUri = mongoUri.trim().replace(/^["']|["']$/g, '').trim();
-
-mongoose.connect(mongoUri)
-  .then(() => console.log('✅ MongoDB successfully connected to Beautify Database!'))
-  .catch((err) => console.error('❌ MongoDB connection error:', err.message));
-
-// Permissive and flexible CORS configuration
-const allowedOrigins = [
-    'http://localhost:5173',
-    'http://localhost:3000',
-    'https://beautifybrand.netlify.app',
-    'https://beautify-brand.netlify.app'
-];
-
-app.use(cors({
-    origin: function (origin, callback) {
-        if (!origin) return callback(null, true);
-        if (
-            allowedOrigins.indexOf(origin) !== -1 ||
-            origin.endsWith('.onrender.com') ||
-            origin.endsWith('.netlify.app') ||
-            origin.includes('localhost')
-        ) {
-            return callback(null, true);
+    app.use(['/api/login', '/api/signup'], rateLimit({
+        windowMs: 900000, limit: 30,
+        message: { success: false, message: 'Too many attempts. Try again in 15 minutes.' }
+    }), (req, res, next) => {
+        const { email, password } = req.body || {};
+        if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+            || typeof password !== 'string' || !password) {
+            return res.status(400).json({ message: 'Enter a valid email and password.' });
         }
-        return callback(null, true);
-    },
-    credentials: true
-}));
-
-app.use(express.json());
-
-// Health Check for Render
-app.get('/health', (req, res) => {
-    res.status(200).json({
-        status: 'ok',
-        service: 'Beautify Full-Stack Backend API',
-        uptime: process.uptime(),
-        timestamp: new Date().toISOString()
+        req.body.email = email.trim().toLowerCase();
+        next();
     });
-});
 
-// Basic Home Route
-app.get('/', (req, res) => {
-    res.json({
-        status: "success",
-        name: "Beautify Backend API",
-        health: "/health",
-        message: "Your Beautify Backend Server is running successfully."
-    });
-});
-
-// Status API
-app.get('/api/status', (req, res) => {
-    res.json({ 
-        success: true, 
-        message: "Your backend is perfectly connected and ready to send data!" 
-    });
-});
-
-// 1. SIGNUP API
-app.post('/api/signup', async (req, res) => {
-    try {
+    app.post('/api/signup', async (req, res) => {
         const { name, email, password } = req.body;
-        
-        if (!name || !email || !password) {
-            return res.status(400).json({ success: false, message: "Name, email, and password are required!" });
+        if (typeof name !== 'string' || !name.trim() || name.length > 100 || password.length < 8 || bcrypt.truncates(password)) {
+            return res.status(400).json({ message: 'Enter a name up to 100 characters and a password of at least 8 characters (maximum 72 bytes).' });
         }
+        try {
+            await User.create({ name: name.trim(), email, password: await bcrypt.hash(password, 12) });
+            res.status(201).json({ success: true, message: 'Account created.' });
+        } catch (err) {
+            if (err.code !== 11000) throw err;
+            res.status(409).json({ message: 'Email already registered.' });
+        }
+    });
 
-        const existingUser = await User.findOne({ email: email.toLowerCase().trim() });
-        if (existingUser) return res.status(400).json({ success: false, message: "This email is already registered!" });
-
-        const hashedPassword = await bcrypt.hash(password, 10);
-        
-        const newUser = new User({ 
-            name: name.trim(), 
-            email: email.toLowerCase().trim(), 
-            password: hashedPassword 
-        });
-        await newUser.save();
-
-        res.status(201).json({ success: true, message: "Your account was created successfully!" });
-    } catch (error) {
-        console.error("Signup Error:", error);
-        res.status(500).json({ success: false, message: "A server error occurred during signup." });
-    }
-});
-
-// 2. LOGIN API
-app.post('/api/login', async (req, res) => {
-    try {
+    app.post('/api/login', async (req, res, next) => {
         const { email, password } = req.body;
-        
-        if (!email || !password) {
-            return res.status(400).json({ success: false, message: "Email and password are required!" });
+        const user = await User.findOne({ email });
+        if (!user || !await bcrypt.compare(password, user.password)) {
+            return res.status(401).json({ message: 'Incorrect email or password.' });
         }
-
-        const user = await User.findOne({ email: email.toLowerCase().trim() });
-        if (!user) return res.status(404).json({ success: false, message: "Incorrect email. Account not found." });
-
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) return res.status(400).json({ success: false, message: "Incorrect password." });
-
-        res.json({ 
-            success: true, 
-            message: `Welcome back, ${user.name}!`, 
-            user: { name: user.name, email: user.email } 
+        req.session.regenerate(err => {
+            if (err) return next(err);
+            req.session.userId = user.id;
+            req.session.save(error => error ? next(error) : res.json({ success: true }));
         });
-    } catch (error) {
-        console.error("Login Error:", error);
-        res.status(500).json({ success: false, message: "A server error occurred during login." });
-    }
-});
+    });
+    app.get('/api/session', async (req, res) => {
+        const id = req.session.userId;
+        if (!id || !await User.exists({ _id: id })) return res.status(401).json({ success: false });
+        res.json({ success: true });
+    });
+    app.post('/api/logout', (req, res, next) => {
+        req.session.destroy(err => {
+            if (err) return next(err);
+            res.clearCookie('beautify.sid').sendStatus(204);
+        });
+    });
+    app.use('/api', (req, res) => res.sendStatus(404));
+    const dist = path.resolve(__dirname, '../frontend/dist');
+    app.use(express.static(dist));
+    app.get(['/login', '/cart', '/wishlist'], (req, res) => res.sendFile(path.join(dist, 'index.html')));
+    app.use((err, req, res, next) => {
+        console.error('Request failed', err.name);
+        res.status(err.status || 500).json({ success: false, message: 'Request failed. Please try again.' });
+    });
+    return app;
+}
 
-// 3. GET USERS API
-app.get('/api/users', async (req, res) => {
-    try {
-        const allUsers = await User.find({}, '-password');
-        res.json(allUsers);
-    } catch (error) {
-        res.status(500).json({ message: "Error fetching users" });
-    }
-});
-
-// Start server on 0.0.0.0
-app.listen(PORT, '0.0.0.0', () => {
-    console.log(`> Backend Server is running on port ${PORT}`);
-});
+module.exports = createApp;
+if (require.main === module) {
+    require('dotenv').config({ path: path.join(__dirname, '.env') });
+    createApp(process.env).then(app => app.listen(process.env.PORT || 5000, '0.0.0.0'))
+        .catch(err => {
+            console.error('Startup failed. Check MongoDB and session configuration.', err.name);
+            process.exit(1);
+        });
+}
