@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 
 const ShopContext = createContext();
 
@@ -10,17 +10,50 @@ export const ShopProvider = ({ children }) => {
     const [wishlist, setWishlist] = useState([]);
     const [searchQuery, setSearchQuery] = useState('');
 
-    const login = (email, password) => {
-        if (email && password) {
-            setIsAuthenticated(true);
-            return true;
-        }
-        return false;
+    const [checking, setChecking] = useState(true);
+    const login = () => setIsAuthenticated(true);
+    const reset = () => {
+        setIsAuthenticated(false);
+        setCart([]);
+        setWishlist([]);
+        setSearchQuery('');
     };
 
-    const logout = () => {
-        setIsAuthenticated(false);
+    useEffect(() => {
+        let active = true;
+        const check = async () => {
+            try {
+                const response = await fetch('/api/session');
+                if (!active) return;
+                if (response.ok && (await response.json()).success && active) login();
+                else if (response.status === 401) reset();
+            } catch {
+                // Keep the current view during a temporary network outage.
+            } finally {
+                if (active) setChecking(false);
+            }
+        };
+        check();
+        window.addEventListener('focus', check);
+        return () => {
+            active = false;
+            window.removeEventListener('focus', check);
+        };
+    }, []);
+
+    const logout = async () => {
+        try {
+            const response = await fetch('/api/logout', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+            });
+            if (!response.ok) throw new Error();
+            reset();
+        } catch {
+            window.alert('Logout failed. Please reconnect and try again.');
+        }
     };
+
+    if (checking) return <p role="status">Opening Beautify…</p>;
 
     const addToCart = (product) => {
         setCart((prev) => {

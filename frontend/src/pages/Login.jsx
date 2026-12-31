@@ -28,17 +28,7 @@ const Login = () => {
         const payload = isLogin ? { email, password } : { name, email, password };
 
         try {
-            // Live backend se connected! Ensure full public URL
-            let apiBase = (import.meta.env.VITE_API_URL || "https://beautify-hu5m.onrender.com").trim();
-            if (!apiBase.startsWith("http://") && !apiBase.startsWith("https://")) {
-                apiBase = "https://" + apiBase;
-            }
-            if (!apiBase.includes(".")) {
-                apiBase = apiBase + ".onrender.com";
-            }
-            apiBase = apiBase.replace(/\/+$/, "");
-
-            const res = await fetch(`${apiBase}${endpoint}`, {
+            const res = await fetch(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
@@ -48,7 +38,7 @@ const Login = () => {
 
             if (data.success) {
                 if (isLogin) {
-                    login(email, password); // Unlock frontend UI
+                    login();
                     navigate('/');
                 } else {
                     setIsLogin(true); // Switch to login screen after signup
